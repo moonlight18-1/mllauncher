@@ -9,11 +9,14 @@ import android.graphics.drawable.Drawable
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.example.model.AppItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class AppIconCache(private val context: Context) {
-    private val cache = object : LruCache<String, ImageBitmap>(180) {}
+    private val cache = object : LruCache<String, ImageBitmap>(240) {}
 
     fun getCached(componentKey: String): ImageBitmap? = cache.get(componentKey)
 
@@ -22,20 +25,38 @@ class AppIconCache(private val context: Context) {
         cache.get(key)?.let { return it }
 
         return withContext(Dispatchers.IO) {
-            try {
-                val pm = context.packageManager
-                val drawable: Drawable = try {
-                    pm.getActivityIcon(ComponentName(packageName, activityName))
-                } catch (_: Exception) {
-                    pm.getApplicationIcon(packageName)
+            loadSync(packageName, activityName)
+        }
+    }
+
+    suspend fun prewarmIcons(apps: List<AppItem>, limit: Int = 36) = withContext(Dispatchers.IO) {
+        coroutineScope {
+            apps.take(limit).forEach { app ->
+                if (cache.get(app.componentKey) == null) {
+                    launch {
+                        loadSync(app.packageName, app.activityName)
+                    }
                 }
-                val bitmap = drawableToBitmap(drawable, sizePx = 144)
-                val imageBitmap = bitmap.asImageBitmap()
-                cache.put(key, imageBitmap)
-                imageBitmap
-            } catch (_: Exception) {
-                null
             }
+        }
+    }
+
+    private fun loadSync(packageName: String, activityName: String): ImageBitmap? {
+        val key = "$packageName/$activityName"
+        cache.get(key)?.let { return it }
+        return try {
+            val pm = context.packageManager
+            val drawable: Drawable = try {
+                pm.getActivityIcon(ComponentName(packageName, activityName))
+            } catch (_: Exception) {
+                pm.getApplicationIcon(packageName)
+            }
+            val bitmap = drawableToBitmap(drawable, sizePx = 144)
+            val imageBitmap = bitmap.asImageBitmap()
+            cache.put(key, imageBitmap)
+            imageBitmap
+        } catch (_: Exception) {
+            null
         }
     }
 

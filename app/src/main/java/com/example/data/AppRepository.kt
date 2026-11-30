@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
@@ -7,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -21,6 +23,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.example.model.AppCategory
 import com.example.model.AppItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -62,15 +65,46 @@ class AppRepository(
                 val act = info.activityInfo.name
                 val label = info.loadLabel(packageManager)?.toString()?.trim()
                     ?.takeIf { it.isNotEmpty() } ?: pkg
+                val category = resolveCategory(info.activityInfo.applicationInfo, pkg)
                 AppItem(
                     packageName = pkg,
                     activityName = act,
-                    label = label
+                    label = label,
+                    category = category
                 )
             }
             .distinctBy { it.componentKey }
             .sortedBy { it.label.lowercase() }
             .toList()
+    }
+
+    private fun resolveCategory(appInfo: ApplicationInfo?, packageName: String): AppCategory {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && appInfo != null) {
+            when (appInfo.category) {
+                ApplicationInfo.CATEGORY_GAME -> return AppCategory.GAMES
+                ApplicationInfo.CATEGORY_SOCIAL -> return AppCategory.SOCIAL
+                ApplicationInfo.CATEGORY_AUDIO,
+                ApplicationInfo.CATEGORY_VIDEO,
+                ApplicationInfo.CATEGORY_IMAGE -> return AppCategory.MEDIA
+                ApplicationInfo.CATEGORY_PRODUCTIVITY,
+                ApplicationInfo.CATEGORY_MAPS,
+                ApplicationInfo.CATEGORY_NEWS -> return AppCategory.TOOLS
+            }
+        }
+        val p = packageName.lowercase()
+        return when {
+            p.contains("game") || p.contains("roblox") || p.contains("minecraft") -> AppCategory.GAMES
+            p.contains("whatsapp") || p.contains("messenger") || p.contains("telegram") ||
+                p.contains("discord") || p.contains("facebook") || p.contains("instagram") ||
+                p.contains("threads") || p.contains("zalo") || p.contains("line") -> AppCategory.SOCIAL
+            p.contains("youtube") || p.contains("spotify") || p.contains("music") ||
+                p.contains("camera") || p.contains("gallery") || p.contains("photos") ||
+                p.contains("netflix") || p.contains("tiktok") -> AppCategory.MEDIA
+            p.contains("calc") || p.contains("clock") || p.contains("calendar") ||
+                p.contains("settings") || p.contains("files") || p.contains("chrome") ||
+                p.contains("browser") || p.contains("maps") || p.contains("notes") -> AppCategory.TOOLS
+            else -> AppCategory.OTHER
+        }
     }
 
     fun observePackageChanges(): Flow<Unit> = callbackFlow {
@@ -182,6 +216,19 @@ class AppRepository(
         val flashId = findFlashCameraId(cameraManager) ?: return false
         return try {
             cameraManager.setTorchMode(flashId, !currentlyOn)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @SuppressLint("WrongConstant", "PrivateApi")
+    fun expandNotificationsShade(): Boolean {
+        return try {
+            val service = context.getSystemService("statusbar") ?: return false
+            val clazz = Class.forName("android.app.StatusBarManager")
+            val method = clazz.getMethod("expandNotificationsPanel")
+            method.invoke(service)
             true
         } catch (_: Exception) {
             false

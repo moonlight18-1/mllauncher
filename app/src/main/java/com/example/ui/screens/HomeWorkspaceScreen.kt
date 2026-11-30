@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,8 +42,12 @@ import androidx.compose.material.icons.outlined.FlashlightOff
 import androidx.compose.material.icons.outlined.FlashlightOn
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.Apps
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -83,7 +87,6 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppIconCache
 import com.example.model.AppItem
-import com.example.model.LauncherOverlay
 import com.example.ui.LauncherUiState
 import com.example.ui.ResolvedFolder
 import com.example.ui.components.AppGridTile
@@ -102,12 +105,17 @@ fun HomeWorkspaceScreen(
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSwipeDownHome: () -> Unit,
+    onDoubleTapHome: () -> Unit,
     onOpenClock: () -> Unit,
     onOpenCalendar: () -> Unit,
     onRequestDefaultHome: () -> Unit,
     onToggleTorch: () -> Unit,
     onOpenSystemSettings: (String) -> Unit,
-    onUpdateQuickNote: (String) -> Unit
+    onUpdateQuickNote: (String) -> Unit,
+    onSelectFocusPreset: (Int) -> Unit,
+    onToggleFocusTimer: () -> Unit,
+    onResetFocusTimer: () -> Unit
 ) {
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
     val scope = rememberCoroutineScope()
@@ -120,6 +128,7 @@ fun HomeWorkspaceScreen(
     ) {
         HorizontalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             when (page) {
@@ -131,6 +140,9 @@ fun HomeWorkspaceScreen(
                     onToggleTorch = onToggleTorch,
                     onOpenSystemSettings = onOpenSystemSettings,
                     onUpdateQuickNote = onUpdateQuickNote,
+                    onSelectFocusPreset = onSelectFocusPreset,
+                    onToggleFocusTimer = onToggleFocusTimer,
+                    onResetFocusTimer = onResetFocusTimer,
                     onOpenSettings = onOpenSettings,
                     onBackToHome = {
                         scope.launch { pagerState.animateScrollToPage(1) }
@@ -146,6 +158,8 @@ fun HomeWorkspaceScreen(
                     onOpenDrawer = onOpenDrawer,
                     onOpenSearch = onOpenSearch,
                     onOpenSettings = onOpenSettings,
+                    onSwipeDownHome = onSwipeDownHome,
+                    onDoubleTapHome = onDoubleTapHome,
                     onOpenClock = onOpenClock,
                     onOpenCalendar = onOpenCalendar,
                     onGoToQuickHub = {
@@ -169,12 +183,15 @@ private fun PrimaryHomePage(
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSwipeDownHome: () -> Unit,
+    onDoubleTapHome: () -> Unit,
     onOpenClock: () -> Unit,
     onOpenCalendar: () -> Unit,
     onGoToQuickHub: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
+    val homeIconSize = uiState.settings.iconSize.homeSizeDp.dp
 
     Box(
         contentAlignment = Alignment.TopCenter,
@@ -187,10 +204,10 @@ private fun PrimaryHomePage(
                         dragAccumulator += dragAmount
                     },
                     onDragEnd = {
-                        if (dragAccumulator < -90f) {
+                        if (dragAccumulator < -75f) {
                             onOpenDrawer()
-                        } else if (dragAccumulator > 110f) {
-                            onOpenSearch()
+                        } else if (dragAccumulator > 90f) {
+                            onSwipeDownHome()
                         }
                         dragAccumulator = 0f
                     }
@@ -200,6 +217,7 @@ private fun PrimaryHomePage(
                 interactionSource = null,
                 indication = null,
                 onClick = {},
+                onDoubleClick = onDoubleTapHome,
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onOpenSettings()
@@ -218,31 +236,67 @@ private fun PrimaryHomePage(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onGoToQuickHub)
-                        .testTag("quick_hub_pill")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onGoToQuickHub)
+                            .testTag("quick_hub_pill")
                     ) {
-                        Box(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.hub_pill_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    if (uiState.focusTimer.isActiveOrPaused) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary),
                             modifier = Modifier
-                                .size(7.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "ML 1.0 • Hub",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                                .clickable(onClick = onGoToQuickHub)
+                                .testTag("home_focus_pill")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = uiState.focusTimer.formatted,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -253,7 +307,7 @@ private fun PrimaryHomePage(
                     if (uiState.settings.showBatteryChip) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
                             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
                         ) {
                             Row(
@@ -266,7 +320,7 @@ private fun PrimaryHomePage(
                                     } else {
                                         Icons.Outlined.BatteryStd
                                     },
-                                    contentDescription = "Battery level",
+                                    contentDescription = stringResource(R.string.battery_label),
                                     tint = if (uiState.telemetry.isCharging) {
                                         MaterialTheme.colorScheme.secondary
                                     } else {
@@ -286,7 +340,7 @@ private fun PrimaryHomePage(
 
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
                         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
                     ) {
                         IconButton(
@@ -306,14 +360,23 @@ private fun PrimaryHomePage(
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Hero Digital Clock & Date
+            // Hero Digital Clock, Greeting & Date
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp)
             ) {
+                if (uiState.settings.showGreeting) {
+                    Text(
+                        text = stringResource(uiState.greetingResId),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     modifier = Modifier
@@ -324,7 +387,7 @@ private fun PrimaryHomePage(
                 ) {
                     Text(
                         text = uiState.timeText,
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 58.sp),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 56.sp),
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     if (uiState.amPmText.isNotEmpty()) {
@@ -352,21 +415,21 @@ private fun PrimaryHomePage(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "• ${uiState.visibleApps.size} apps",
+                        text = stringResource(R.string.apps_count_format, uiState.visibleApps.size),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Home Grid (Folders + Pinned Apps)
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (uiState.homeApps.isEmpty() && uiState.folders.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -401,7 +464,7 @@ private fun PrimaryHomePage(
                                 OutlinedButton(onClick = onOpenCreateFolder) {
                                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Folder")
+                                    Text(stringResource(R.string.folder_label))
                                 }
                             }
                         }
@@ -414,22 +477,32 @@ private fun PrimaryHomePage(
                         contentPadding = PaddingValues(vertical = 4.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(uiState.folders, key = { "folder_${it.id}" }) { folder ->
+                        items(
+                            items = uiState.folders,
+                            key = { "folder_${it.id}" },
+                            contentType = { "folder" }
+                        ) { folder ->
                             FolderTile(
                                 folder = folder,
                                 iconCache = iconCache,
                                 iconShape = uiState.settings.iconShape,
                                 showLabel = uiState.settings.showHomeLabels,
+                                iconSize = homeIconSize,
                                 onClick = { onOpenFolder(folder) },
                                 onLongClick = { onOpenFolder(folder) }
                             )
                         }
-                        items(uiState.homeApps, key = { "home_${it.componentKey}" }) { app ->
+                        items(
+                            items = uiState.homeApps,
+                            key = { "home_${it.componentKey}" },
+                            contentType = { "app" }
+                        ) { app ->
                             AppGridTile(
                                 app = app,
                                 iconCache = iconCache,
                                 iconShape = uiState.settings.iconShape,
                                 showLabel = uiState.settings.showHomeLabels,
+                                iconSize = homeIconSize,
                                 onClick = { onLaunchApp(app) },
                                 onLongClick = { onLongPressApp(app) }
                             )
@@ -442,7 +515,7 @@ private fun PrimaryHomePage(
             if (uiState.settings.showSearchBar) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -490,7 +563,7 @@ private fun PrimaryHomePage(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Apps",
+                                    text = stringResource(R.string.apps_short),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -503,7 +576,7 @@ private fun PrimaryHomePage(
             // Floating Frosted Bottom Dock
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -596,7 +669,7 @@ private fun PrimaryHomePage(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Swipe up for App Drawer",
+                    text = stringResource(R.string.swipe_up_drawer_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
@@ -614,6 +687,9 @@ private fun QuickHubPage(
     onToggleTorch: () -> Unit,
     onOpenSystemSettings: (String) -> Unit,
     onUpdateQuickNote: (String) -> Unit,
+    onSelectFocusPreset: (Int) -> Unit,
+    onToggleFocusTimer: () -> Unit,
+    onResetFocusTimer: () -> Unit,
     onOpenSettings: () -> Unit,
     onBackToHome: () -> Unit
 ) {
@@ -634,14 +710,14 @@ private fun QuickHubPage(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.utility_hub_title),
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "ML Launcher 1.0 • Device Center",
+                            text = stringResource(R.string.utility_hub_subtitle),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -650,7 +726,7 @@ private fun QuickHubPage(
                         OutlinedButton(onClick = onBackToHome) {
                             Icon(Icons.Outlined.Home, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Home")
+                            Text(stringResource(R.string.home_label))
                         }
                         IconButton(onClick = onOpenSettings) {
                             Icon(
@@ -716,6 +792,94 @@ private fun QuickHubPage(
                 }
             }
 
+            // Focus Timer Card
+            item {
+                val focus = uiState.focusTimer
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (focus.isRunning) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.focus_timer_title),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (focus.isRunning) R.string.focus_running else R.string.focus_ready
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (focus.isRunning) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = focus.formatted,
+                                style = MaterialTheme.typography.displayMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = onToggleFocusTimer) {
+                                    Icon(
+                                        imageVector = if (focus.isRunning) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        stringResource(
+                                            if (focus.isRunning) R.string.focus_pause else R.string.focus_start
+                                        )
+                                    )
+                                }
+                                OutlinedButton(onClick = onResetFocusTimer) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.RestartAlt,
+                                        contentDescription = stringResource(R.string.focus_reset),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(5, 15, 25, 45).forEach { mins ->
+                                FilterChip(
+                                    selected = focus.durationMinutes == mins,
+                                    onClick = { onSelectFocusPreset(mins) },
+                                    label = { Text("${mins}m") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Device Telemetry Card
             item {
                 val t = uiState.telemetry
@@ -730,21 +894,21 @@ private fun QuickHubPage(
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
-                            text = "Device Telemetry",
+                            text = stringResource(R.string.device_telemetry_title),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(14.dp))
 
                         TelemetryMeterRow(
                             icon = Icons.Outlined.Memory,
-                            label = "Memory (RAM)",
+                            label = stringResource(R.string.ram_label),
                             valueText = "${t.ramUsedMb} / ${t.ramTotalMb} MB",
                             progress = ramProgress
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         TelemetryMeterRow(
                             icon = Icons.Outlined.Storage,
-                            label = "Internal Storage",
+                            label = stringResource(R.string.storage_label),
                             valueText = String.format(
                                 java.util.Locale.US,
                                 "%.1f / %.1f GB",
@@ -756,7 +920,9 @@ private fun QuickHubPage(
                         Spacer(modifier = Modifier.height(12.dp))
                         TelemetryMeterRow(
                             icon = if (t.isCharging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryStd,
-                            label = if (t.isCharging) "Battery (Charging)" else "Battery",
+                            label = stringResource(
+                                if (t.isCharging) R.string.battery_charging_label else R.string.battery_label
+                            ),
                             valueText = "${t.batteryPercent}%",
                             progress = (t.batteryPercent / 100f).coerceIn(0f, 1f)
                         )
@@ -774,7 +940,7 @@ private fun QuickHubPage(
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
-                            text = "Quick Controls",
+                            text = stringResource(R.string.quick_controls_title),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(12.dp))
@@ -847,7 +1013,7 @@ private fun QuickHubPage(
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Text(
-                                text = "Frequently Launched",
+                                text = stringResource(R.string.frequently_launched_title),
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Spacer(modifier = Modifier.height(12.dp))
@@ -897,7 +1063,7 @@ private fun QuickHubPage(
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
-                            text = "Quick Scratchpad",
+                            text = stringResource(R.string.quick_scratchpad_title),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(10.dp))

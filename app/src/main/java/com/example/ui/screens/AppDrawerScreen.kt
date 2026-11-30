@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -66,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppIconCache
+import com.example.model.AppCategory
 import com.example.model.AppItem
 import com.example.model.DrawerFilter
 import com.example.ui.LauncherUiState
@@ -107,6 +107,10 @@ fun AppDrawerScreen(
                 it.componentKey in uiState.homeKeys || it.componentKey in uiState.dockKeys
             }
             DrawerFilter.RECENT -> uiState.recentApps
+            DrawerFilter.GAMES -> uiState.visibleApps.filter { it.category == AppCategory.GAMES }
+            DrawerFilter.SOCIAL -> uiState.visibleApps.filter { it.category == AppCategory.SOCIAL }
+            DrawerFilter.MEDIA -> uiState.visibleApps.filter { it.category == AppCategory.MEDIA }
+            DrawerFilter.TOOLS -> uiState.visibleApps.filter { it.category == AppCategory.TOOLS }
         }
         val query = uiState.drawerQuery.trim()
         if (query.isEmpty()) {
@@ -158,7 +162,7 @@ fun AppDrawerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to Home"
+                            contentDescription = stringResource(R.string.home_label)
                         )
                     }
                     Text(
@@ -176,7 +180,7 @@ fun AppDrawerScreen(
                             } else {
                                 Icons.AutoMirrored.Rounded.ViewList
                             },
-                            contentDescription = "Switch grid or list view"
+                            contentDescription = stringResource(R.string.drawer_list_title)
                         )
                     }
                     IconButton(
@@ -197,14 +201,14 @@ fun AppDrawerScreen(
                     value = uiState.drawerQuery,
                     onValueChange = onUpdateQuery,
                     singleLine = true,
-                    placeholder = { Text("Filter ${uiState.visibleApps.size} installed apps…") },
+                    placeholder = { Text(stringResource(R.string.filter_apps_hint, uiState.visibleApps.size)) },
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null)
                     },
                     trailingIcon = {
                         if (uiState.drawerQuery.isNotEmpty()) {
                             IconButton(onClick = { onUpdateQuery("") }) {
-                                Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                                Icon(Icons.Rounded.Clear, contentDescription = stringResource(R.string.cancel))
                             }
                         }
                     },
@@ -220,16 +224,16 @@ fun AppDrawerScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Filter Chips
-                Row(
+                // Smart Category & Filter Chips
+                LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    DrawerFilter.entries.forEach { filter ->
+                    items(DrawerFilter.entries) { filter ->
                         FilterChip(
                             selected = uiState.drawerFilter == filter,
                             onClick = { onSelectFilter(filter) },
-                            label = { Text(filter.title) },
+                            label = { Text(stringResource(filter.labelRes)) },
                             modifier = Modifier.testTag("drawer_filter_${filter.name.lowercase()}")
                         )
                     }
@@ -242,7 +246,7 @@ fun AppDrawerScreen(
                 ) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Recent",
+                        text = stringResource(R.string.recent_section),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
@@ -252,7 +256,11 @@ fun AppDrawerScreen(
                         contentPadding = PaddingValues(horizontal = 4.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(uiState.recentApps.take(6), key = { "recent_${it.componentKey}" }) { app ->
+                        items(
+                            items = uiState.recentApps.take(6),
+                            key = { "recent_${it.componentKey}" },
+                            contentType = { "recent_app" }
+                        ) { app ->
                             AppGridTile(
                                 app = app,
                                 iconCache = iconCache,
@@ -297,7 +305,11 @@ fun AppDrawerScreen(
                                 contentPadding = PaddingValues(bottom = 18.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                items(baseList, key = { "list_${it.componentKey}" }) { app ->
+                                items(
+                                    items = baseList,
+                                    key = { "list_${it.componentKey}" },
+                                    contentType = { "list_app" }
+                                ) { app ->
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
@@ -347,7 +359,11 @@ fun AppDrawerScreen(
                                 contentPadding = PaddingValues(bottom = 18.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                items(baseList, key = { "grid_${it.componentKey}" }) { app ->
+                                items(
+                                    items = baseList,
+                                    key = { "grid_${it.componentKey}" },
+                                    contentType = { "grid_app" }
+                                ) { app ->
                                     AppGridTile(
                                         app = app,
                                         iconCache = iconCache,

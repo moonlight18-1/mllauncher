@@ -1,7 +1,12 @@
 package com.example
 
+import android.app.LocaleManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,11 +24,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.model.AppLanguage
 import com.example.model.LauncherOverlay
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.AddToFolderDialog
@@ -37,6 +46,7 @@ import com.example.ui.screens.HomeWorkspaceScreen
 import com.example.ui.screens.LauncherSettingsScreen
 import com.example.ui.screens.SearchOverlayScreen
 import com.example.ui.theme.MLLauncherTheme
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -48,6 +58,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val baseContext = LocalContext.current
+            val baseConfig = LocalConfiguration.current
 
             LaunchedEffect(uiState.settings.darkTheme) {
                 val style = if (uiState.settings.darkTheme) {
@@ -61,11 +73,55 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
-            MLLauncherTheme(
-                darkTheme = uiState.settings.darkTheme,
-                accentTheme = uiState.settings.accentTheme
+            val localizedPair = remember(uiState.settings.language, baseConfig) {
+                buildLocalizedContext(baseContext, baseConfig, uiState.settings.language)
+            }
+
+            CompositionLocalProvider(
+                LocalContext provides localizedPair.first,
+                LocalConfiguration provides localizedPair.second
             ) {
-                MLLauncherRoot(viewModel = viewModel)
+                MLLauncherTheme(
+                    darkTheme = uiState.settings.darkTheme,
+                    accentTheme = uiState.settings.accentTheme
+                ) {
+                    MLLauncherRoot(
+                        viewModel = viewModel,
+                        onSyncSystemLocale = { lang -> syncAndroid13AppLocale(lang) }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildLocalizedContext(
+        baseContext: Context,
+        baseConfig: Configuration,
+        language: AppLanguage
+    ): Pair<Context, Configuration> {
+        if (language == AppLanguage.SYSTEM) {
+            return baseContext to baseConfig
+        }
+        val targetLocale = language.toLocale()
+        Locale.setDefault(targetLocale)
+        val newConfig = Configuration(baseConfig).apply {
+            setLocale(targetLocale)
+            setLayoutDirection(targetLocale)
+        }
+        val localizedContext = baseContext.createConfigurationContext(newConfig)
+        return localizedContext to newConfig
+    }
+
+    private fun syncAndroid13AppLocale(language: AppLanguage) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                val localeManager = getSystemService(LocaleManager::class.java)
+                localeManager?.applicationLocales = if (language == AppLanguage.SYSTEM) {
+                    LocaleList.getEmptyLocaleList()
+                } else {
+                    LocaleList.forLanguageTags(language.code)
+                }
+            } catch (_: Exception) {
             }
         }
     }
@@ -86,7 +142,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MLLauncherRoot(viewModel: LauncherViewModel) {
+private fun MLLauncherRoot(
+    viewModel: LauncherViewModel,
+    onSyncSystemLocale: (AppLanguage) -> Unit
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val roleLauncher = rememberLauncherForActivityResult(
@@ -119,12 +178,17 @@ private fun MLLauncherRoot(viewModel: LauncherViewModel) {
             onOpenDrawer = { viewModel.setOverlay(LauncherOverlay.DRAWER) },
             onOpenSearch = { viewModel.setOverlay(LauncherOverlay.SEARCH) },
             onOpenSettings = { viewModel.setOverlay(LauncherOverlay.SETTINGS) },
+            onSwipeDownHome = viewModel::handleSwipeDownGesture,
+            onDoubleTapHome = viewModel::handleDoubleTapGesture,
             onOpenClock = viewModel::openClock,
             onOpenCalendar = viewModel::openCalendar,
             onRequestDefaultHome = requestDefaultHome,
             onToggleTorch = viewModel::toggleTorch,
             onOpenSystemSettings = viewModel::openSystemSettings,
-            onUpdateQuickNote = viewModel::updateQuickNote
+            onUpdateQuickNote = viewModel::updateQuickNote,
+            onSelectFocusPreset = viewModel::selectFocusPreset,
+            onToggleFocusTimer = viewModel::toggleFocusTimer,
+            onResetFocusTimer = viewModel::resetFocusTimer
         )
 
         AnimatedVisibility(
@@ -177,15 +241,23 @@ private fun MLLauncherRoot(viewModel: LauncherViewModel) {
                 onOpenSystemHomeSettings = {
                     viewModel.openSystemSettings(Settings.ACTION_HOME_SETTINGS)
                 },
+                onSelectLanguage = { lang ->
+                    viewModel.setLanguage(lang)
+                    onSyncSystemLocale(lang)
+                },
                 onSelectBackdrop = viewModel::setBackdropMode,
                 onSelectAccent = viewModel::setAccentTheme,
                 onSelectIconShape = viewModel::setIconShape,
+                onSelectIconSize = viewModel::setIconSize,
                 onSetGridColumns = viewModel::setGridColumns,
                 onSetDrawerAsList = viewModel::setDrawerAsList,
                 onSetUse24HourClock = viewModel::setUse24HourClock,
                 onSetShowHomeLabels = viewModel::setShowHomeLabels,
                 onSetShowSearchBar = viewModel::setShowSearchBar,
                 onSetShowBatteryChip = viewModel::setShowBatteryChip,
+                onSetShowGreeting = viewModel::setShowGreeting,
+                onSelectSwipeDownAction = viewModel::setSwipeDownAction,
+                onSelectDoubleTapAction = viewModel::setDoubleTapAction,
                 onSetDarkTheme = viewModel::setDarkTheme,
                 onUnhideApp = viewModel::toggleHideApp,
                 onOpenCreateFolder = { viewModel.openCreateFolderDialog() },
@@ -222,6 +294,8 @@ private fun MLLauncherRoot(viewModel: LauncherViewModel) {
                 onDismiss = viewModel::dismissAppMenu,
                 onOpen = { viewModel.launchApp(app) },
                 onToggleHome = { viewModel.toggleHomePin(app) },
+                onMoveEarlier = { viewModel.moveHomeApp(app, -1) },
+                onMoveLater = { viewModel.moveHomeApp(app, 1) },
                 onToggleDock = { viewModel.toggleDockPin(app) },
                 onAddToFolder = { viewModel.openAddToFolderDialog(app) },
                 onRename = { viewModel.openRenameDialog(app) },

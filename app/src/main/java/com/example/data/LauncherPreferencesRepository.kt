@@ -11,9 +11,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AccentTheme
 import com.example.model.AppFolder
 import com.example.model.AppItem
+import com.example.model.AppLanguage
 import com.example.model.BackdropMode
+import com.example.model.DoubleTapAction
 import com.example.model.IconShapeMode
+import com.example.model.IconSizeMode
 import com.example.model.LauncherSettings
+import com.example.model.SwipeDownAction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -50,15 +54,20 @@ class LauncherPreferencesRepository(private val context: Context) {
         val RECENT_KEYS = stringPreferencesKey("recent_keys_json")
         val QUICK_NOTE = stringPreferencesKey("quick_note")
 
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val BACKDROP_MODE = stringPreferencesKey("backdrop_mode")
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
         val ICON_SHAPE = stringPreferencesKey("icon_shape")
+        val ICON_SIZE = stringPreferencesKey("icon_size")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val DRAWER_AS_LIST = booleanPreferencesKey("drawer_as_list")
         val USE_24H_CLOCK = booleanPreferencesKey("use_24h_clock")
         val SHOW_HOME_LABELS = booleanPreferencesKey("show_home_labels")
         val SHOW_SEARCH_BAR = booleanPreferencesKey("show_search_bar")
         val SHOW_BATTERY_CHIP = booleanPreferencesKey("show_battery_chip")
+        val SHOW_GREETING = booleanPreferencesKey("show_greeting")
+        val SWIPE_DOWN_ACTION = stringPreferencesKey("swipe_down_action")
+        val DOUBLE_TAP_ACTION = stringPreferencesKey("double_tap_action")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
     }
 
@@ -73,33 +82,32 @@ class LauncherPreferencesRepository(private val context: Context) {
             launchCounts = decodeIntMap(prefs[Keys.LAUNCH_COUNTS]),
             recentKeys = decodeStringList(prefs[Keys.RECENT_KEYS]),
             quickNote = prefs[Keys.QUICK_NOTE] ?: "",
-            settings = LauncherSettings(
-                backdropMode = enumValueOrDefault(prefs[Keys.BACKDROP_MODE], BackdropMode.AURORA),
-                accentTheme = enumValueOrDefault(prefs[Keys.ACCENT_THEME], AccentTheme.CYAN),
-                iconShape = enumValueOrDefault(prefs[Keys.ICON_SHAPE], IconShapeMode.SQUIRCLE),
-                gridColumns = (prefs[Keys.GRID_COLUMNS] ?: 4).coerceIn(4, 5),
-                drawerAsList = prefs[Keys.DRAWER_AS_LIST] ?: false,
-                use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
-                showHomeLabels = prefs[Keys.SHOW_HOME_LABELS] ?: true,
-                showSearchBar = prefs[Keys.SHOW_SEARCH_BAR] ?: true,
-                showBatteryChip = prefs[Keys.SHOW_BATTERY_CHIP] ?: true,
-                darkTheme = prefs[Keys.DARK_THEME] ?: true
-            )
+            settings = extractSettings(prefs)
         )
     }
+
+    private fun extractSettings(prefs: Preferences): LauncherSettings = LauncherSettings(
+        language = enumValueOrDefault(prefs[Keys.APP_LANGUAGE], AppLanguage.SYSTEM),
+        backdropMode = enumValueOrDefault(prefs[Keys.BACKDROP_MODE], BackdropMode.AURORA),
+        accentTheme = enumValueOrDefault(prefs[Keys.ACCENT_THEME], AccentTheme.CYAN),
+        iconShape = enumValueOrDefault(prefs[Keys.ICON_SHAPE], IconShapeMode.SQUIRCLE),
+        iconSize = enumValueOrDefault(prefs[Keys.ICON_SIZE], IconSizeMode.STANDARD),
+        gridColumns = (prefs[Keys.GRID_COLUMNS] ?: 4).coerceIn(4, 5),
+        drawerAsList = prefs[Keys.DRAWER_AS_LIST] ?: false,
+        use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
+        showHomeLabels = prefs[Keys.SHOW_HOME_LABELS] ?: true,
+        showSearchBar = prefs[Keys.SHOW_SEARCH_BAR] ?: true,
+        showBatteryChip = prefs[Keys.SHOW_BATTERY_CHIP] ?: true,
+        showGreeting = prefs[Keys.SHOW_GREETING] ?: true,
+        swipeDownAction = enumValueOrDefault(prefs[Keys.SWIPE_DOWN_ACTION], SwipeDownAction.SEARCH),
+        doubleTapAction = enumValueOrDefault(prefs[Keys.DOUBLE_TAP_ACTION], DoubleTapAction.DRAWER),
+        darkTheme = prefs[Keys.DARK_THEME] ?: true
+    )
 
     suspend fun seedDefaultsIfNeeded(installedApps: List<AppItem>) {
         if (installedApps.isEmpty()) return
         context.launcherDataStore.edit { prefs ->
             if (prefs[Keys.HAS_SEEDED] == true) return@edit
-
-            val preferredDockHints = listOf(
-                "dialer", "phone", "contacts",
-                "messaging", "mms", "messages",
-                "chrome", "browser",
-                "camera",
-                "settings"
-            )
 
             val dockPicked = mutableListOf<AppItem>()
             for (hint in listOf("dialer|phone", "messaging|mms|messages", "chrome|browser", "camera", "settings")) {
@@ -118,7 +126,7 @@ class LauncherPreferencesRepository(private val context: Context) {
 
             val dockKeys = dockPicked.take(4).map { it.componentKey }
             val homeCandidates = installedApps
-                .filter { it.componentKey !in dockKeys && preferredDockHints.none { _ -> false } }
+                .filter { it.componentKey !in dockKeys }
                 .take(8)
                 .map { it.componentKey }
 
@@ -146,6 +154,21 @@ class LauncherPreferencesRepository(private val context: Context) {
             val list = decodeStringList(prefs[Keys.HOME_KEYS]).toMutableList()
             if (list.contains(componentKey)) list.remove(componentKey) else list.add(componentKey)
             prefs[Keys.HOME_KEYS] = encodeStringList(list)
+        }
+    }
+
+    suspend fun moveHomeApp(componentKey: String, delta: Int) {
+        context.launcherDataStore.edit { prefs ->
+            val list = decodeStringList(prefs[Keys.HOME_KEYS]).toMutableList()
+            val index = list.indexOf(componentKey)
+            if (index >= 0) {
+                val target = (index + delta).coerceIn(0, list.lastIndex)
+                if (target != index) {
+                    val item = list.removeAt(index)
+                    list.add(target, item)
+                    prefs[Keys.HOME_KEYS] = encodeStringList(list)
+                }
+            }
         }
     }
 
@@ -256,28 +279,21 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     suspend fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
         context.launcherDataStore.edit { prefs ->
-            val current = LauncherSettings(
-                backdropMode = enumValueOrDefault(prefs[Keys.BACKDROP_MODE], BackdropMode.AURORA),
-                accentTheme = enumValueOrDefault(prefs[Keys.ACCENT_THEME], AccentTheme.CYAN),
-                iconShape = enumValueOrDefault(prefs[Keys.ICON_SHAPE], IconShapeMode.SQUIRCLE),
-                gridColumns = (prefs[Keys.GRID_COLUMNS] ?: 4).coerceIn(4, 5),
-                drawerAsList = prefs[Keys.DRAWER_AS_LIST] ?: false,
-                use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
-                showHomeLabels = prefs[Keys.SHOW_HOME_LABELS] ?: true,
-                showSearchBar = prefs[Keys.SHOW_SEARCH_BAR] ?: true,
-                showBatteryChip = prefs[Keys.SHOW_BATTERY_CHIP] ?: true,
-                darkTheme = prefs[Keys.DARK_THEME] ?: true
-            )
-            val updated = transform(current)
+            val updated = transform(extractSettings(prefs))
+            prefs[Keys.APP_LANGUAGE] = updated.language.name
             prefs[Keys.BACKDROP_MODE] = updated.backdropMode.name
             prefs[Keys.ACCENT_THEME] = updated.accentTheme.name
             prefs[Keys.ICON_SHAPE] = updated.iconShape.name
+            prefs[Keys.ICON_SIZE] = updated.iconSize.name
             prefs[Keys.GRID_COLUMNS] = updated.gridColumns.coerceIn(4, 5)
             prefs[Keys.DRAWER_AS_LIST] = updated.drawerAsList
             prefs[Keys.USE_24H_CLOCK] = updated.use24HourClock
             prefs[Keys.SHOW_HOME_LABELS] = updated.showHomeLabels
             prefs[Keys.SHOW_SEARCH_BAR] = updated.showSearchBar
             prefs[Keys.SHOW_BATTERY_CHIP] = updated.showBatteryChip
+            prefs[Keys.SHOW_GREETING] = updated.showGreeting
+            prefs[Keys.SWIPE_DOWN_ACTION] = updated.swipeDownAction.name
+            prefs[Keys.DOUBLE_TAP_ACTION] = updated.doubleTapAction.name
             prefs[Keys.DARK_THEME] = updated.darkTheme
         }
     }

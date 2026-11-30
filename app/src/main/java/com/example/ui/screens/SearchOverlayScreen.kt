@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -30,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
@@ -110,7 +110,7 @@ fun SearchOverlayScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to Home"
+                            contentDescription = stringResource(R.string.home_label)
                         )
                     }
                     OutlinedTextField(
@@ -124,7 +124,7 @@ fun SearchOverlayScreen(
                         trailingIcon = {
                             if (uiState.searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { onUpdateQuery("") }) {
-                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear")
+                                    Icon(Icons.Rounded.Clear, contentDescription = stringResource(R.string.cancel))
                                 }
                             }
                         },
@@ -155,6 +155,7 @@ fun SearchOverlayScreen(
 
                 // Quick Math Result Card
                 if (uiState.mathResult != null) {
+                    val copiedMsg = stringResource(R.string.copied_toast, uiState.mathResult)
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
@@ -165,7 +166,7 @@ fun SearchOverlayScreen(
                             .clip(RoundedCornerShape(20.dp))
                             .clickable {
                                 clipboard.setText(AnnotatedString(uiState.mathResult))
-                                Toast.makeText(context, "Copied ${uiState.mathResult}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
                             }
                             .testTag("math_result_card")
                     ) {
@@ -193,7 +194,55 @@ fun SearchOverlayScreen(
                             }
                             Icon(
                                 imageVector = Icons.Outlined.ContentCopy,
-                                contentDescription = "Copy result",
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // Instant Unit Converter Card
+                if (uiState.unitResult != null) {
+                    val copiedMsg = stringResource(R.string.copied_toast, uiState.unitResult)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(uiState.unitResult))
+                                Toast.makeText(context, copiedMsg, Toast.LENGTH_SHORT).show()
+                            }
+                            .testTag("unit_result_card")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SwapHoriz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.unit_result_prefix),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = uiState.unitResult,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -201,7 +250,10 @@ fun SearchOverlayScreen(
                 }
 
                 Text(
-                    text = if (uiState.searchQuery.isBlank()) "Recent Apps" else "Matching Apps",
+                    text = stringResource(
+                        if (uiState.searchQuery.isBlank()) R.string.recent_apps_title
+                        else R.string.matching_apps_title
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
@@ -228,7 +280,11 @@ fun SearchOverlayScreen(
                             contentPadding = PaddingValues(vertical = 8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(uiState.searchResults, key = { "search_${it.componentKey}" }) { app ->
+                            items(
+                                items = uiState.searchResults,
+                                key = { "search_${it.componentKey}" },
+                                contentType = { "search_app" }
+                            ) { app ->
                                 AppGridTile(
                                     app = app,
                                     iconCache = iconCache,

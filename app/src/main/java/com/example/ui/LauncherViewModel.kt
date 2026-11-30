@@ -3,22 +3,29 @@ package com.example.ui
 import android.app.Application
 import android.content.Intent
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.AppIconCache
 import com.example.data.AppRepository
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.PersistedLauncherState
 import com.example.model.AccentTheme
-import com.example.model.AppFolder
 import com.example.model.AppItem
+import com.example.model.AppLanguage
 import com.example.model.BackdropMode
 import com.example.model.DeviceTelemetry
+import com.example.model.DoubleTapAction
 import com.example.model.DrawerFilter
 import com.example.model.IconShapeMode
+import com.example.model.IconSizeMode
 import com.example.model.LauncherOverlay
 import com.example.model.LauncherSettings
 import com.example.model.MathEvaluator
+import com.example.model.SwipeDownAction
+import com.example.model.UnitConverter
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,14 +35,29 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 data class ResolvedFolder(
     val id: String,
     val name: String,
     val apps: List<AppItem>
 )
+
+data class FocusTimerState(
+    val durationMinutes: Int = 25,
+    val remainingSeconds: Int = 25 * 60,
+    val isRunning: Boolean = false
+) {
+    val formatted: String
+        get() {
+            val mins = remainingSeconds / 60
+            val secs = remainingSeconds % 60
+            return String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+        }
+    val isActiveOrPaused: Boolean
+        get() = isRunning || remainingSeconds != durationMinutes * 60
+}
 
 data class LauncherUiState(
     val isLoading: Boolean = true,
@@ -56,13 +78,16 @@ data class LauncherUiState(
     val drawerQuery: String = "",
     val searchQuery: String = "",
     val mathResult: String? = null,
+    val unitResult: String? = null,
     val searchResults: List<AppItem> = emptyList(),
     val quickNote: String = "",
     val telemetry: DeviceTelemetry = DeviceTelemetry(),
+    val focusTimer: FocusTimerState = FocusTimerState(),
     val isDefaultHome: Boolean = false,
     val timeText: String = "09:41",
     val amPmText: String = "AM",
     val dateText: String = "Monday, Nov 30",
+    @StringRes val greetingResId: Int = R.string.greeting_morning,
     val activeMenuApp: AppItem? = null,
     val renameTargetApp: AppItem? = null,
     val folderAddTargetApp: AppItem? = null,
@@ -100,6 +125,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val transientState = MutableStateFlow(TransientUiState())
     private val telemetryState = MutableStateFlow(DeviceTelemetry())
     private val clockState = MutableStateFlow(ClockSnapshot())
+    private val focusTimerState = MutableStateFlow(FocusTimerState())
+
+    private var focusTimerJob: Job? = null
 
     val uiState: StateFlow<LauncherUiState> = combine(
         rawInstalledApps,
@@ -107,7 +135,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         prefsRepository.stateFlow,
         transientState,
         telemetryState,
-        clockState
+        clockState,
+        focusTimerState
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val installed = values[0] as List<AppItem>
@@ -116,8 +145,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val transient = values[3] as TransientUiState
         val telemetry = values[4] as DeviceTelemetry
         val clock = values[5] as ClockSnapshot
+        val focus = values[6] as FocusTimerState
 
-        buildUiState(installed, loaded, persisted, transient, telemetry, clock)
+        buildUiState(installed, loaded, persisted, transient, telemetry, clock, focus)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -139,7 +169,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         persisted: PersistedLauncherState,
         transient: TransientUiState,
         telemetry: DeviceTelemetry,
-        clock: ClockSnapshot
+        clock: ClockSnapshot,
+        focus: FocusTimerState
     ): LauncherUiState {
         val mergedApps = installed.map { app ->
             val custom = persisted.customLabels[app.componentKey]
@@ -176,6 +207,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
         val searchQuery = transient.searchQuery.trim()
         val mathResult = if (searchQuery.isNotEmpty()) MathEvaluator.evaluate(searchQuery) else null
+        val unitResult = if (searchQuery.isNotEmpty() && mathResult == null) {
+            UnitConverter.evaluate(searchQuery)
+        } else {
+            null
+        }
         val searchResults = if (searchQuery.isEmpty()) {
             recentApps.take(8)
         } else {
@@ -185,13 +221,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+        val activeLocale = persisted.settings.language.toLocale()
         val now = Date(clock.epochMillis)
         val timePattern = if (persisted.settings.use24HourClock) "HH:mm" else "h:mm"
-        val timeText = SimpleDateFormat(timePattern, Locale.ENGLISH).format(now)
+        val timeText = SimpleDateFormat(timePattern, activeLocale).format(now)
         val amPmText = if (persisted.settings.use24HourClock) "" else {
-            SimpleDateFormat("a", Locale.ENGLISH).format(now)
+            SimpleDateFormat("a", activeLocale).format(now)
         }
-        val dateText = SimpleDateFormat("EEEE, MMM d", Locale.ENGLISH).format(now)
+        val dateText = SimpleDateFormat("EEEE, MMM d", activeLocale).format(now)
+
+        val hour = Calendar.getInstance().apply { timeInMillis = clock.epochMillis }.get(Calendar.HOUR_OF_DAY)
+        val greetingRes = when (hour) {
+            in 5..11 -> R.string.greeting_morning
+            in 12..17 -> R.string.greeting_afternoon
+            in 18..22 -> R.string.greeting_evening
+            else -> R.string.greeting_night
+        }
 
         return LauncherUiState(
             isLoading = !loaded,
@@ -212,13 +257,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             drawerQuery = transient.drawerQuery,
             searchQuery = transient.searchQuery,
             mathResult = mathResult,
+            unitResult = unitResult,
             searchResults = searchResults,
             quickNote = persisted.quickNote,
             telemetry = telemetry,
+            focusTimer = focus,
             isDefaultHome = transient.isDefaultHome,
             timeText = timeText,
             amPmText = amPmText,
             dateText = dateText,
+            greetingResId = greetingRes,
             activeMenuApp = transient.activeMenuAppKey?.let { appMap[it] },
             renameTargetApp = transient.renameTargetAppKey?.let { appMap[it] },
             folderAddTargetApp = transient.folderAddTargetAppKey?.let { appMap[it] },
@@ -234,6 +282,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             rawInstalledApps.value = loadedApps
             appsLoaded.value = true
             prefsRepository.seedDefaultsIfNeeded(loadedApps)
+            iconCache.prewarmIcons(loadedApps, limit = 36)
         }
     }
 
@@ -276,6 +325,47 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun selectFocusPreset(minutes: Int) {
+        focusTimerJob?.cancel()
+        focusTimerState.value = FocusTimerState(
+            durationMinutes = minutes,
+            remainingSeconds = minutes * 60,
+            isRunning = false
+        )
+    }
+
+    fun toggleFocusTimer() {
+        val current = focusTimerState.value
+        if (current.isRunning) {
+            focusTimerJob?.cancel()
+            focusTimerState.value = current.copy(isRunning = false)
+        } else {
+            val startSecs = if (current.remainingSeconds <= 0) current.durationMinutes * 60 else current.remainingSeconds
+            focusTimerState.value = current.copy(remainingSeconds = startSecs, isRunning = true)
+            focusTimerJob?.cancel()
+            focusTimerJob = viewModelScope.launch {
+                while (isActive && focusTimerState.value.remainingSeconds > 0) {
+                    delay(1_000L)
+                    val next = (focusTimerState.value.remainingSeconds - 1).coerceAtLeast(0)
+                    focusTimerState.value = focusTimerState.value.copy(
+                        remainingSeconds = next,
+                        isRunning = next > 0
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetFocusTimer() {
+        focusTimerJob?.cancel()
+        val mins = focusTimerState.value.durationMinutes
+        focusTimerState.value = FocusTimerState(
+            durationMinutes = mins,
+            remainingSeconds = mins * 60,
+            isRunning = false
+        )
+    }
+
     fun refreshSystemStatus() {
         clockState.value = ClockSnapshot(System.currentTimeMillis())
         val (ram, storage) = appRepository.readMemoryAndStorage()
@@ -297,6 +387,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
         if (overlay == LauncherOverlay.HOME || overlay == LauncherOverlay.SETTINGS) {
             refreshSystemStatus()
+        }
+    }
+
+    fun handleSwipeDownGesture() {
+        when (uiState.value.settings.swipeDownAction) {
+            SwipeDownAction.SEARCH -> setOverlay(LauncherOverlay.SEARCH)
+            SwipeDownAction.NOTIFICATIONS -> {
+                if (!appRepository.expandNotificationsShade()) {
+                    setOverlay(LauncherOverlay.SEARCH)
+                }
+            }
+            SwipeDownAction.NONE -> Unit
+        }
+    }
+
+    fun handleDoubleTapGesture() {
+        when (uiState.value.settings.doubleTapAction) {
+            DoubleTapAction.DRAWER -> setOverlay(LauncherOverlay.DRAWER)
+            DoubleTapAction.SEARCH -> setOverlay(LauncherOverlay.SEARCH)
+            DoubleTapAction.FLASHLIGHT -> toggleTorch()
+            DoubleTapAction.SETTINGS -> setOverlay(LauncherOverlay.SETTINGS)
+            DoubleTapAction.NONE -> Unit
         }
     }
 
@@ -403,6 +515,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepository.toggleHomePin(app.componentKey) }
     }
 
+    fun moveHomeApp(app: AppItem, delta: Int) {
+        dismissAppMenu()
+        viewModelScope.launch { prefsRepository.moveHomeApp(app.componentKey, delta) }
+    }
+
     fun toggleDockPin(app: AppItem) {
         dismissAppMenu()
         viewModelScope.launch { prefsRepository.toggleDockPin(app.componentKey) }
@@ -455,6 +572,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsRepository.updateQuickNote(note) }
     }
 
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { prefsRepository.updateSettings { it.copy(language = language) } }
+    }
+
     fun setBackdropMode(mode: BackdropMode) {
         viewModelScope.launch { prefsRepository.updateSettings { it.copy(backdropMode = mode) } }
     }
@@ -465,6 +586,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setIconShape(shape: IconShapeMode) {
         viewModelScope.launch { prefsRepository.updateSettings { it.copy(iconShape = shape) } }
+    }
+
+    fun setIconSize(size: IconSizeMode) {
+        viewModelScope.launch { prefsRepository.updateSettings { it.copy(iconSize = size) } }
     }
 
     fun setGridColumns(columns: Int) {
@@ -489,6 +614,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setShowBatteryChip(show: Boolean) {
         viewModelScope.launch { prefsRepository.updateSettings { it.copy(showBatteryChip = show) } }
+    }
+
+    fun setShowGreeting(show: Boolean) {
+        viewModelScope.launch { prefsRepository.updateSettings { it.copy(showGreeting = show) } }
+    }
+
+    fun setSwipeDownAction(action: SwipeDownAction) {
+        viewModelScope.launch { prefsRepository.updateSettings { it.copy(swipeDownAction = action) } }
+    }
+
+    fun setDoubleTapAction(action: DoubleTapAction) {
+        viewModelScope.launch { prefsRepository.updateSettings { it.copy(doubleTapAction = action) } }
     }
 
     fun setDarkTheme(dark: Boolean) {

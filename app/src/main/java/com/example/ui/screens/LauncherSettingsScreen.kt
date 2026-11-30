@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -58,8 +58,12 @@ import com.example.R
 import com.example.data.AppIconCache
 import com.example.model.AccentTheme
 import com.example.model.AppItem
+import com.example.model.AppLanguage
 import com.example.model.BackdropMode
+import com.example.model.DoubleTapAction
 import com.example.model.IconShapeMode
+import com.example.model.IconSizeMode
+import com.example.model.SwipeDownAction
 import com.example.ui.LauncherUiState
 import com.example.ui.components.AppIconGraphic
 
@@ -70,15 +74,20 @@ fun LauncherSettingsScreen(
     onClose: () -> Unit,
     onRequestDefaultHome: () -> Unit,
     onOpenSystemHomeSettings: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onSelectBackdrop: (BackdropMode) -> Unit,
     onSelectAccent: (AccentTheme) -> Unit,
     onSelectIconShape: (IconShapeMode) -> Unit,
+    onSelectIconSize: (IconSizeMode) -> Unit,
     onSetGridColumns: (Int) -> Unit,
     onSetDrawerAsList: (Boolean) -> Unit,
     onSetUse24HourClock: (Boolean) -> Unit,
     onSetShowHomeLabels: (Boolean) -> Unit,
     onSetShowSearchBar: (Boolean) -> Unit,
     onSetShowBatteryChip: (Boolean) -> Unit,
+    onSetShowGreeting: (Boolean) -> Unit,
+    onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
+    onSelectDoubleTapAction: (DoubleTapAction) -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
     onUnhideApp: (AppItem) -> Unit,
     onOpenCreateFolder: () -> Unit,
@@ -117,7 +126,7 @@ fun LauncherSettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back"
+                                contentDescription = stringResource(R.string.home_label)
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
@@ -130,7 +139,7 @@ fun LauncherSettingsScreen(
 
                 // Default Launcher Card
                 item {
-                    SettingsSectionCard(title = "System Role") {
+                    SettingsSectionCard(title = stringResource(R.string.section_system_role)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
@@ -174,12 +183,48 @@ fun LauncherSettingsScreen(
                     }
                 }
 
+                // Multi-Language Switcher (7 Languages)
+                item {
+                    SettingsSectionCard(title = stringResource(R.string.section_language)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.language_subtitle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(AppLanguage.entries) { lang ->
+                                val label = if (lang == AppLanguage.SYSTEM) {
+                                    stringResource(R.string.lang_system)
+                                } else {
+                                    lang.nativeLabel
+                                }
+                                FilterChip(
+                                    selected = uiState.settings.language == lang,
+                                    onClick = { onSelectLanguage(lang) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("language_chip_${lang.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Appearance & Theme
                 item {
-                    SettingsSectionCard(title = "Appearance & Backdrop") {
+                    SettingsSectionCard(title = stringResource(R.string.section_appearance)) {
                         ToggleRow(
-                            title = "Dark Studio Theme",
-                            subtitle = "Obsidian contrast or light glass palette",
+                            title = stringResource(R.string.dark_theme_title),
+                            subtitle = stringResource(R.string.dark_theme_sub),
                             checked = uiState.settings.darkTheme,
                             onCheckedChange = onSetDarkTheme
                         )
@@ -188,7 +233,7 @@ fun LauncherSettingsScreen(
                             modifier = Modifier.padding(vertical = 10.dp)
                         )
                         Text(
-                            text = "Home Backdrop",
+                            text = stringResource(R.string.backdrop_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -198,13 +243,13 @@ fun LauncherSettingsScreen(
                                 FilterChip(
                                     selected = uiState.settings.backdropMode == mode,
                                     onClick = { onSelectBackdrop(mode) },
-                                    label = { Text(mode.title) }
+                                    label = { Text(stringResource(mode.labelRes)) }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Accent Palette",
+                            text = stringResource(R.string.accent_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -214,13 +259,13 @@ fun LauncherSettingsScreen(
                                 FilterChip(
                                     selected = uiState.settings.accentTheme == accent,
                                     onClick = { onSelectAccent(accent) },
-                                    label = { Text(accent.title) }
+                                    label = { Text(stringResource(accent.labelRes)) }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Icon Geometry",
+                            text = stringResource(R.string.icon_shape_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -230,7 +275,23 @@ fun LauncherSettingsScreen(
                                 FilterChip(
                                     selected = uiState.settings.iconShape == shape,
                                     onClick = { onSelectIconShape(shape) },
-                                    label = { Text(shape.title) }
+                                    label = { Text(stringResource(shape.labelRes)) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(R.string.icon_size_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconSizeMode.entries.forEach { sizeMode ->
+                                FilterChip(
+                                    selected = uiState.settings.iconSize == sizeMode,
+                                    onClick = { onSelectIconSize(sizeMode) },
+                                    label = { Text(stringResource(sizeMode.labelRes)) }
                                 )
                             }
                         }
@@ -239,9 +300,9 @@ fun LauncherSettingsScreen(
 
                 // Home & Drawer Layout
                 item {
-                    SettingsSectionCard(title = "Home & App Drawer") {
+                    SettingsSectionCard(title = stringResource(R.string.section_layout)) {
                         Text(
-                            text = "Grid Columns",
+                            text = stringResource(R.string.grid_columns_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -251,41 +312,84 @@ fun LauncherSettingsScreen(
                                 FilterChip(
                                     selected = uiState.settings.gridColumns == cols,
                                     onClick = { onSetGridColumns(cols) },
-                                    label = { Text("$cols Columns") }
+                                    label = { Text(stringResource(R.string.columns_format, cols)) }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         ToggleRow(
-                            title = "Alphabetical List Drawer",
-                            subtitle = "Show apps in a compact vertical list instead of grid",
+                            title = stringResource(R.string.drawer_list_title),
+                            subtitle = stringResource(R.string.drawer_list_sub),
                             checked = uiState.settings.drawerAsList,
                             onCheckedChange = onSetDrawerAsList
                         )
                         ToggleRow(
-                            title = "24-Hour Clock",
-                            subtitle = "Display home time in 24h format",
+                            title = stringResource(R.string.clock_24h_title),
+                            subtitle = stringResource(R.string.clock_24h_sub),
                             checked = uiState.settings.use24HourClock,
                             onCheckedChange = onSetUse24HourClock
                         )
                         ToggleRow(
-                            title = "Show Home App Labels",
-                            subtitle = "Display app titles under pinned icons",
+                            title = stringResource(R.string.show_greeting_title),
+                            subtitle = stringResource(R.string.show_greeting_sub),
+                            checked = uiState.settings.showGreeting,
+                            onCheckedChange = onSetShowGreeting
+                        )
+                        ToggleRow(
+                            title = stringResource(R.string.show_labels_title),
+                            subtitle = stringResource(R.string.show_labels_sub),
                             checked = uiState.settings.showHomeLabels,
                             onCheckedChange = onSetShowHomeLabels
                         )
                         ToggleRow(
-                            title = "Show Quick Search Bar",
-                            subtitle = "Display search pill above the home dock",
+                            title = stringResource(R.string.show_search_title),
+                            subtitle = stringResource(R.string.show_search_sub),
                             checked = uiState.settings.showSearchBar,
                             onCheckedChange = onSetShowSearchBar
                         )
                         ToggleRow(
-                            title = "Show Battery Indicator",
-                            subtitle = "Display live battery badge in home top bar",
+                            title = stringResource(R.string.show_battery_title),
+                            subtitle = stringResource(R.string.show_battery_sub),
                             checked = uiState.settings.showBatteryChip,
                             onCheckedChange = onSetShowBatteryChip
                         )
+                    }
+                }
+
+                // Gestures
+                item {
+                    SettingsSectionCard(title = stringResource(R.string.section_gestures)) {
+                        Text(
+                            text = stringResource(R.string.swipe_down_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(SwipeDownAction.entries) { action ->
+                                FilterChip(
+                                    selected = uiState.settings.swipeDownAction == action,
+                                    onClick = { onSelectSwipeDownAction(action) },
+                                    label = { Text(stringResource(action.labelRes)) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(R.string.double_tap_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(DoubleTapAction.entries) { action ->
+                                FilterChip(
+                                    selected = uiState.settings.doubleTapAction == action,
+                                    onClick = { onSelectDoubleTapAction(action) },
+                                    label = { Text(stringResource(action.labelRes)) }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -324,7 +428,7 @@ fun LauncherSettingsScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Unhide")
+                                            Text(stringResource(R.string.unhide))
                                         }
                                     }
                                 }
@@ -335,7 +439,7 @@ fun LauncherSettingsScreen(
 
                 // Workspace Actions & Version
                 item {
-                    SettingsSectionCard(title = "Workspace & About") {
+                    SettingsSectionCard(title = stringResource(R.string.section_about)) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -346,7 +450,7 @@ fun LauncherSettingsScreen(
                             ) {
                                 Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("New Folder")
+                                Text(stringResource(R.string.new_folder_button))
                             }
                             OutlinedButton(
                                 onClick = { showResetConfirm = true },
@@ -355,17 +459,17 @@ fun LauncherSettingsScreen(
                             ) {
                                 Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Reset")
+                                Text(stringResource(R.string.reset))
                             }
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "ML Launcher 1.0 (v1.0.0)",
+                            text = stringResource(R.string.about_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Built with Jetpack Compose & Material 3. Local-first privacy: no tracking, zero ads, instant app launch.",
+                            text = stringResource(R.string.about_desc),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -381,7 +485,7 @@ fun LauncherSettingsScreen(
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             title = { Text(stringResource(R.string.reset_layout)) },
-            text = { Text("This will restore the default Home pinned apps and Dock, and remove Home folders. Installed apps are untouched.") },
+            text = { Text(stringResource(R.string.reset_layout_desc)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -390,7 +494,7 @@ fun LauncherSettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Reset")
+                    Text(stringResource(R.string.reset))
                 }
             },
             dismissButton = {

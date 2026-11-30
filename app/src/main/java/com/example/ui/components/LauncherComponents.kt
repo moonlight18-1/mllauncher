@@ -1,10 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
@@ -153,7 +155,6 @@ fun LauncherBackdrop(
                 )
             }
             BackdropMode.SYSTEM_WALLPAPER -> {
-                // Transparent scrim so Android windowShowWallpaper shines through cleanly
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -174,6 +175,7 @@ fun AppIconGraphic(
     size: Dp = 54.dp,
     modifier: Modifier = Modifier
 ) {
+    val animatedSize by animateDpAsState(targetValue = size, label = "iconSize")
     var bitmap by remember(app.componentKey) {
         mutableStateOf<ImageBitmap?>(iconCache.getCached(app.componentKey))
     }
@@ -186,7 +188,7 @@ fun AppIconGraphic(
 
     val shape = iconShapeFor(iconShape)
     Surface(
-        modifier = modifier.size(size),
+        modifier = modifier.size(animatedSize),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
@@ -206,7 +208,7 @@ fun AppIconGraphic(
                     imageVector = Icons.Rounded.Apps,
                     contentDescription = app.displayName,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(size * 0.52f)
+                    modifier = Modifier.size(animatedSize * 0.52f)
                 )
             }
         }
@@ -268,10 +270,12 @@ fun FolderTile(
     showLabel: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 54.dp
 ) {
     val haptics = LocalHapticFeedback.current
     val shape = iconShapeFor(iconShape)
+    val animatedSize by animateDpAsState(targetValue = iconSize, label = "folderSize")
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -287,7 +291,7 @@ fun FolderTile(
             .padding(horizontal = 4.dp, vertical = 8.dp)
     ) {
         Surface(
-            modifier = Modifier.size(54.dp),
+            modifier = Modifier.size(animatedSize),
             shape = shape,
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
@@ -383,6 +387,8 @@ fun AppContextMenuSheet(
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onToggleHome: () -> Unit,
+    onMoveEarlier: () -> Unit,
+    onMoveLater: () -> Unit,
     onToggleDock: () -> Unit,
     onAddToFolder: () -> Unit,
     onRename: () -> Unit,
@@ -449,6 +455,39 @@ fun AppContextMenuSheet(
                 onClick = onToggleHome,
                 testTag = "action_toggle_home"
             )
+            if (isPinnedHome) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onMoveEarlier,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_move_earlier),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onMoveLater,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_move_later),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
             SheetActionRow(
                 icon = if (isPinnedDock) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
                 label = stringResource(if (isPinnedDock) R.string.action_unpin_dock else R.string.action_pin_dock),
@@ -504,7 +543,7 @@ private fun SheetActionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 13.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
             .testTag(testTag)
     ) {
         Icon(
@@ -597,7 +636,7 @@ fun FolderOverlayDialog(
 
                 if (folder.apps.isEmpty()) {
                     Text(
-                        text = "Long-press any app to add it to this folder.",
+                        text = stringResource(R.string.folder_empty_tip),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 24.dp)
@@ -622,7 +661,7 @@ fun FolderOverlayDialog(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Tip: Long-press an app inside to remove it from this folder.",
+                        text = stringResource(R.string.folder_remove_tip),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -649,12 +688,12 @@ fun RenameAppDialog(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = true,
-                    label = { Text("App Label") },
+                    label = { Text(stringResource(R.string.app_label_hint)) },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 TextButton(onClick = { onSave("") }) {
-                    Text("Restore Original (${app.label})")
+                    Text(stringResource(R.string.restore_original_label, app.label))
                 }
             }
         },
@@ -681,12 +720,12 @@ fun AddToFolderDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add \"${app.displayName}\" to Folder") },
+        title = { Text(stringResource(R.string.add_to_folder_title, app.displayName)) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (folders.isEmpty()) {
                     Text(
-                        text = "No folders created yet.",
+                        text = stringResource(R.string.no_folders_yet),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -746,6 +785,7 @@ fun CreateFolderDialog(
     onCreate: (String) -> Unit
 ) {
     var folderName by remember { mutableStateOf("") }
+    val defaultFolder = stringResource(R.string.folder_label)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -761,7 +801,7 @@ fun CreateFolderDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onCreate(folderName.ifBlank { "Folder" }) }
+                onClick = { onCreate(folderName.ifBlank { defaultFolder }) }
             ) {
                 Text(stringResource(R.string.create))
             }
