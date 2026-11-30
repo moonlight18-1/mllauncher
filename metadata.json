@@ -1,0 +1,6 @@
+{
+  "name": "ML Launcher 1.0",
+  "description": "A fast, minimalist dark-glass Android home launcher with app drawer, folders, instant search, quick utilities, and customizable layouts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
